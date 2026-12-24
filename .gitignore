@@ -1,0 +1,7 @@
+w/
+built_archives/
+WolvenKit/
+__pycache__/
+*.pyc
+.venv/
+.DS_Store
