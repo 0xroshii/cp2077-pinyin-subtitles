@@ -11,7 +11,7 @@ Learn Mandarin while playing **Cyberpunk 2077** (+ *Phantom Liberty*) with real 
   1. **Mode 1:** Pinyin + English *(default)*
   2. **Mode 2:** Hanzi + Pinyin + English
   3. **Mode 3:** Hanzi + Pinyin
-- **Word-segmented Pinyin** via `jieba` + `pypinyin` (with proper syllable apostrophes like `Xi'an` and spoken tone sandhi)
+- **Word-segmented Pinyin** via `jieba` + `pypinyin` (with proper syllable apostrophes like `Xi'an`, spoken tone changes for 不 and 一, and corrections for characters with several readings such as 得, 地, 长 and 只)
 - **Markup-safe:** preserves `<kiroshi>`, `<mothertongue>`, `<Rich>`, `<Input>`, and other inline Cyberpunk tags
 - **Windows and SteamOS:** Steam Deck, Legion Go S and other x86-64 Linux PCs, with a one-command setup
 - **Non-destructive:** installs standalone `.archive` files into `archive\pc\mod\` and never modifies vanilla game archives

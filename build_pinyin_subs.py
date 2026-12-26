@@ -17,7 +17,10 @@ import shutil
 import struct
 import subprocess
 import sys
+from itertools import groupby
 from pathlib import Path
+
+from pronunciation import pronounce
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -77,6 +80,7 @@ COMMON_FONTS = [
 
 # Cyberpunk inline markup patterns
 CJK_RE = re.compile(r"[\u4e00-\u9fff]")
+HANZI_RE = re.compile(r"[\u4e00-\u9fff]+")
 PROTECT_RE = re.compile(
     r"<<<[^<>]*>>>|<Rich\b[^<>]*>|<Input\b[^<>]*>|<Image\b[^<>]*>|</>"
     r"|<kiroshi\b[^<>]*/>|<mothertongue\b[^<>]*/>"
@@ -328,26 +332,36 @@ class PinyinConverter:
     def __init__(self, tone_style: str) -> None:
         import jieba
         from pypinyin import Style, lazy_pinyin
+        from pypinyin.contrib.tone_convert import to_tone3
 
         jieba.setLogLevel(logging.WARNING)
         self.jieba = jieba
         self.lazy_pinyin = lazy_pinyin
         self.tone_style = tone_style
-        self.style = Style.TONE3 if tone_style == "numbers" else Style.TONE
+        self.to_tone3 = to_tone3
+        self.style = Style.TONE
+
+    def _read(self, tokens: list[str]) -> list[list[str]]:
+        """Syllables of each token; words next to each other are read together."""
+        readings: list[list[str]] = []
+        for is_hanzi, group in groupby(tokens, key=lambda token: bool(HANZI_RE.fullmatch(token))):
+            words = list(group)
+            found = [self.lazy_pinyin(word, style=self.style, v_to_u=False, errors="default") for word in words]
+            syllables = [syllable for word in found for syllable in word]
+            if is_hanzi and len(syllables) == sum(map(len, words)):
+                found = pronounce(words, syllables)
+            readings += found
+        return readings
 
     def _chunk_to_pinyin(self, chunk: str) -> str:
         if not CJK_RE.search(chunk):
             return chunk
         parts: list[str] = []
-        for token in self.jieba.cut(chunk):
-            if not token:
-                continue
+        tokens = [token for token in self.jieba.cut(chunk) if token]
+        for token, syllables in zip(tokens, self._read(tokens)):
             if CJK_RE.search(token):
-                syllables = self.lazy_pinyin(
-                    token, style=self.style, v_to_u=False, errors="default"
-                )
                 if self.tone_style == "numbers":
-                    clean = [s.replace("ü", "v").replace("Ü", "V") for s in syllables if s]
+                    clean = [self.to_tone3(s).replace("ü", "v") for s in syllables if s]
                     parts.append(" ".join(clean))
                 else:
                     word = ""
