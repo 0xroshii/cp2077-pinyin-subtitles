@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import re
 import shutil
 import struct
@@ -47,9 +48,31 @@ COMMON_GAME_DIRS = [
     Path(r"C:\Program Files\Epic Games\Cyberpunk 2077"),
 ]
 
+# Linux / SteamOS (Steam Deck, Legion Go S, ...): native and Flatpak Steam roots
+LINUX_STEAM_ROOTS = [
+    Path("~/.local/share/Steam"),
+    Path("~/.steam/steam"),
+    Path("~/.var/app/com.valvesoftware.Steam/.local/share/Steam"),
+]
+# Heroic Games Launcher (GOG / Epic) install records, native and Flatpak
+HEROIC_CONFIG_DIRS = [
+    Path("~/.config/heroic"),
+    Path("~/.var/app/com.heroicgameslauncher.hgl/config/heroic"),
+]
+HEROIC_INSTALL_RECORDS = [
+    Path("gog_store/installed.json"),
+    Path("legendaryConfig/legendary/installed.json"),
+]
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+IS_WINDOWS = os.name == "nt"
+# How to re-run this tool, for messages shown to the user
+RUN_CMD = "python build_pinyin_subs.py" if IS_WINDOWS else "./steamos.sh"
+
 COMMON_FONTS = [
     Path(r"C:\Windows\Fonts\Dengb.ttf"),
     Path(r"C:\Windows\Fonts\Deng.ttf"),
+    SCRIPT_DIR / "fonts" / "NotoSansSC-Bold.ttf",  # created by steamos.sh
 ]
 
 # Cyberpunk inline markup patterns
@@ -103,48 +126,77 @@ PUNCT_MAP = str.maketrans(
 VOWEL_INITIALS = set("aoeāáǎàōóǒòēéěè")
 
 
+def linux_game_dirs() -> list[Path]:
+    """Cyberpunk 2077 candidates from every Steam library (incl. SD cards) and Heroic."""
+    found: list[Path] = []
+    for root in LINUX_STEAM_ROOTS:
+        root = root.expanduser()
+        libraries = [root]
+        vdf = root / "steamapps" / "libraryfolders.vdf"
+        if vdf.is_file():
+            text = vdf.read_text(encoding="utf-8", errors="replace")
+            libraries += [Path(m) for m in re.findall(r'"path"\s+"([^"]+)"', text)]
+        found += [lib / "steamapps" / "common" / "Cyberpunk 2077" for lib in libraries]
+
+    for config_dir in HEROIC_CONFIG_DIRS:
+        for record in HEROIC_INSTALL_RECORDS:
+            path = config_dir.expanduser() / record
+            if path.is_file():
+                text = path.read_text(encoding="utf-8", errors="replace")
+                found += [Path(json.loads(m)) for m in re.findall(r'"install_path"\s*:\s*("(?:\\.|[^"\\])*")', text)]
+    return found
+
+
 def find_game_dir(cli_arg: str | None) -> Path:
     if cli_arg:
-        p = Path(cli_arg).resolve()
+        p = Path(cli_arg).expanduser().resolve()
         if (p / "archive" / "pc" / "content").is_dir():
             return p
         sys.exit(f"[ERROR] Invalid Cyberpunk 2077 folder: {p}")
-    for candidate in COMMON_GAME_DIRS:
+    for candidate in COMMON_GAME_DIRS if IS_WINDOWS else linux_game_dirs():
         if (candidate / "archive" / "pc" / "content").is_dir():
             return candidate
     sys.exit(
         "[ERROR] Could not auto-detect Cyberpunk 2077 folder.\n"
-        'Pass it explicitly: python build_pinyin_subs.py --game "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Cyberpunk 2077"'
+        f'Pass it explicitly: {RUN_CMD} --game "<path to>/steamapps/common/Cyberpunk 2077"'
     )
 
 
 def find_wolvenkit(cli_arg: str | None, script_dir: Path) -> Path:
+    # The Linux release is run through `dotnet`: its zip does not keep the executable bit.
+    exe = "WolvenKit.CLI.exe" if IS_WINDOWS else "WolvenKit.CLI.dll"
     candidates = []
     if cli_arg:
-        p = Path(cli_arg)
-        candidates.append(p / "WolvenKit.CLI.exe" if p.is_dir() else p)
-    candidates.extend(
-        [
-            script_dir / "WolvenKit" / "WolvenKit.CLI.exe",
-            script_dir / "WolvenKit.CLI.exe",
-        ]
-    )
+        p = Path(cli_arg).expanduser()
+        candidates.append(p / exe if p.is_dir() else p)
+    candidates.extend([script_dir / "WolvenKit" / exe, script_dir / exe])
     which = shutil.which("WolvenKit.CLI.exe") or shutil.which("WolvenKit.CLI")
     if which:
         candidates.append(Path(which))
     for c in candidates:
         if c.is_file():
             return c.resolve()
+    package = "WolvenKit.Console" if IS_WINDOWS else "WolvenKit.ConsoleLinux"
     sys.exit(
-        "[ERROR] WolvenKit.CLI.exe not found.\n"
-        "Unzip WolvenKit.Console into .\\WolvenKit\\ or pass --wkit <path>."
+        f"[ERROR] {exe} not found.\n"
+        f"Unzip {package} into {script_dir / 'WolvenKit'} or pass --wkit <path>."
     )
+
+
+def wkit_command(wkit: Path) -> list[str]:
+    if wkit.suffix.lower() != ".dll":
+        return [str(wkit)]
+    local = SCRIPT_DIR / ".dotnet" / "dotnet"  # created by steamos.sh
+    dotnet = str(local) if local.is_file() else shutil.which("dotnet")
+    if not dotnet:
+        sys.exit("[ERROR] .NET runtime not found. Run ./steamos.sh, which sets it up for you.")
+    return [dotnet, str(wkit)]
 
 
 def run_wkit(wkit: Path, args: list[str], label: str) -> None:
     print(f"  -> WolvenKit: {label}", flush=True)
     proc = subprocess.run(
-        [str(wkit), *args],
+        [*wkit_command(wkit), *args],
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -238,7 +290,7 @@ def prepare_serialized_corpus(wkit: Path, game_dir: Path, work_root: Path, clean
         if zh_src is None:
             if corpus == "base":
                 sys.exit(
-                    "[ERROR] Could not find Simplified Chinese (zh-cn) subtitle archive in archive\\pc\\content.\n"
+                    "[ERROR] Could not find Simplified Chinese (zh-cn) subtitle archive in archive/pc/content.\n"
                     "Make sure Steam Language for Cyberpunk 2077 is set to Simplified Chinese and downloaded."
                 )
             print(f"[WARN] Skipping {corpus}: no zh-cn archive found.")
@@ -649,7 +701,7 @@ def find_font(cli_arg: str | None) -> Path:
         if cand.is_file():
             return cand.resolve()
     sys.exit(
-        "[ERROR] Could not auto-detect a CJK + Pinyin tone-mark .ttf font (tried C:\\Windows\\Fonts\\Dengb.ttf and Deng.ttf).\n"
+        f"[ERROR] Could not auto-detect a CJK + Pinyin tone-mark .ttf font (tried {', '.join(str(f) for f in COMMON_FONTS)}).\n"
         "Pass a .ttf font with --font <path> (e.g. NotoSansSC-Bold.ttf), or use --tones numbers --no-font."
     )
 
@@ -754,6 +806,8 @@ def activate_mode(choice: str, game_dir: Path, built_dir: Path, install_font: bo
 
         font_src = built_dir / f"{FONT_ARCHIVE_STEM}.archive"
         if install_font and font_src.is_file():
+            # Linux does not lock files in use: replace instead of overwriting in place
+            font_mod_dst.unlink(missing_ok=True)
             shutil.copy2(font_src, font_mod_dst)
             print(f"[ACTIVE] Installed tone-mark font patch -> {font_mod_dst}")
         elif not install_font and font_mod_dst.exists():
@@ -763,14 +817,14 @@ def activate_mode(choice: str, game_dir: Path, built_dir: Path, install_font: bo
     except PermissionError as exc:
         print(f"[LOCKED] Cyberpunk 2077 is currently running and locking {mod_dir} ({exc}).")
         print(f"         All rebuilt archives are saved in {built_dir}.")
-        print(f"         Close Cyberpunk 2077, then run: python build_pinyin_subs.py --use {choice}")
+        print(f"         Close Cyberpunk 2077, then run: {RUN_CMD} --use {choice}")
         return False
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="Build & switch Cyberpunk 2077 Mandarin Pinyin subtitle mods.")
     ap.add_argument("--game", help="Path to Cyberpunk 2077 install directory")
-    ap.add_argument("--wkit", help="Path to WolvenKit.CLI.exe (or folder containing it)")
+    ap.add_argument("--wkit", help="Path to WolvenKit.CLI.exe / WolvenKit.CLI.dll on Linux (or folder containing it)")
     ap.add_argument(
         "--tones",
         choices=("marks", "numbers"),
@@ -779,7 +833,7 @@ def main() -> None:
     )
     ap.add_argument(
         "--font",
-        help="Path to a .ttf font with CJK + Pinyin tone marks (defaults to Windows Dengb.ttf / Deng.ttf)",
+        help="Path to a .ttf font with CJK + Pinyin tone marks (defaults to Dengb.ttf / Deng.ttf on Windows, Noto Sans SC Bold on SteamOS)",
     )
     ap.add_argument(
         "--no-font",
@@ -796,7 +850,7 @@ def main() -> None:
     ap.add_argument("--clean", action="store_true", help="Re-extract & re-serialize game archives from scratch")
     args = ap.parse_args()
 
-    script_dir = Path(__file__).resolve().parent
+    script_dir = SCRIPT_DIR
     work_root = script_dir / "w"
     built_dir = script_dir / "built_archives"
     game_dir = find_game_dir(args.game)
@@ -836,11 +890,11 @@ def main() -> None:
             print("       Sample: " + orig + "  ==>\n       " + rendered.replace("\n", "\n       "), flush=True)
 
     activate_mode(args.use or "1", game_dir, built_dir, install_font=need_font)
-    print("\nAll 3 modes are ready in .\\built_archives\\! Switch anytime with:")
-    print("  python build_pinyin_subs.py --use 1    # Pinyin + English")
-    print("  python build_pinyin_subs.py --use 2    # Hanzi + Pinyin + English")
-    print("  python build_pinyin_subs.py --use 3    # Hanzi + Pinyin")
-    print("  python build_pinyin_subs.py --use off  # Back to vanilla")
+    print(f"\nAll 3 modes are ready in {built_dir}! Switch anytime with:")
+    print(f"  {RUN_CMD} --use 1    # Pinyin + English")
+    print(f"  {RUN_CMD} --use 2    # Hanzi + Pinyin + English")
+    print(f"  {RUN_CMD} --use 3    # Hanzi + Pinyin")
+    print(f"  {RUN_CMD} --use off  # Back to vanilla")
 
 
 if __name__ == "__main__":

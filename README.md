@@ -13,6 +13,7 @@ Learn Mandarin while playing **Cyberpunk 2077** (+ *Phantom Liberty*) with real 
   3. **Mode 3:** Hanzi + Pinyin
 - **Word-segmented Pinyin** via `jieba` + `pypinyin` (with proper syllable apostrophes like `Xi'an` and spoken tone sandhi)
 - **Markup-safe:** preserves `<kiroshi>`, `<mothertongue>`, `<Rich>`, `<Input>`, and other inline Cyberpunk tags
+- **Windows and SteamOS:** Steam Deck, Legion Go S and other x86-64 Linux PCs, with a one-command setup
 - **Non-destructive:** installs standalone `.archive` files into `archive\pc\mod\` and never modifies vanilla game archives
 
 ## Why a font patch is included
@@ -21,14 +22,18 @@ Cyberpunk 2077 renders Simplified Chinese subtitles with a single font (`arudjin
 
 This builder automatically packs a lightweight font override (`!cp2077_0_pinyin_font.archive`) using your local Windows **DengXian Bold** (`C:\Windows\Fonts\Dengb.ttf`) — or any `.ttf` font you pass via `--font` (such as [Noto Sans SC](https://fonts.google.com/noto/specimen/Noto+Sans+SC)) — covering all 25 tone vowels + full Hanzi while leaving English UI menus untouched.
 
-## Prerequisites
+On SteamOS / Linux, where DengXian is not available, `steamos.sh` downloads **Noto Sans SC** (SIL Open Font License) and uses its Bold weight instead.
+
+## Prerequisites (Windows)
+
+> On a Steam Deck or another SteamOS / Linux device? Skip to [SteamOS / Linux](#steamos--linux-steam-deck-legion-go-s-).
 
 1. **Cyberpunk 2077 (PC)** with **Simplified Chinese** language files downloaded:
    - **Steam:** Right-click Cyberpunk 2077 → *Properties* → *General* → set Language to **Simplified Chinese** briefly so Steam downloads `lang_zh-cn_text.archive` (and optional Mandarin voice acting). You can keep UI/Interface in English in-game afterward.
 2. **Python 3.10+**
 3. **[WolvenKit.CLI (Console)](https://github.com/WolvenKit/WolvenKit/releases)** — download the `WolvenKit.Console-*.zip` release and unzip it into a `WolvenKit\` subfolder next to `build_pinyin_subs.py` (or pass `--wkit <path>`).
 
-## Quick Start
+## Quick Start (Windows)
 
 ```powershell
 git clone https://github.com/0xroshii/cp2077-pinyin-subtitles.git
@@ -46,6 +51,33 @@ By default this builds:
 - `built_archives/!cp2077_sub_3_hanzi_pinyin.archive` — Mode 3: Hanzi + Pinyin
 
 and activates **Mode 1** in `<Cyberpunk 2077>\archive\pc\mod\`.
+
+## SteamOS / Linux (Steam Deck, Legion Go S, ...)
+
+1. In Steam, download the game's **Simplified Chinese** files: Cyberpunk 2077 → *Properties* → *General* → *Language*.
+2. Switch to **Desktop Mode** (Steam button → *Power* → *Switch to Desktop*) and open **Konsole**.
+3. Run:
+
+```bash
+git clone https://github.com/0xroshii/cp2077-pinyin-subtitles.git
+cd cp2077-pinyin-subtitles
+./steamos.sh
+```
+
+4. Return to Gaming Mode and apply the [in-game settings](#in-game-settings) below.
+
+The first run downloads everything it needs (Python packages, the .NET runtime, WolvenKit and the font) into this folder. It needs no `sudo`, leaves the read-only system partition alone, and needs no Proton or launch-option changes. The game is found automatically in Steam libraries, including on an SD card, and in Heroic (GOG / Epic).
+
+`steamos.sh` takes the same options as `build_pinyin_subs.py`:
+
+```bash
+./steamos.sh --use 2      # Hanzi + Pinyin + English
+./steamos.sh --use off    # Uninstall (back to vanilla)
+./steamos.sh --clean      # Re-extract after a game patch
+./steamos.sh --game "/path/to/Cyberpunk 2077"
+```
+
+To remove the tool completely, run `./steamos.sh --use off` and delete the folder.
 
 ## In-Game Settings
 
